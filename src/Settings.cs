@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -8,9 +9,10 @@ namespace Flip;
 /// <summary>Einstellungen in %LOCALAPPDATA%\Flip\settings.json.</summary>
 sealed class Settings
 {
-    public static readonly string Folder =
+    /// <summary>Datenordner. Nur die Tests setzen ihn um, bevor etwas geladen wird.</summary>
+    public static string Folder { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Flip");
-    static readonly string FilePath = Path.Combine(Folder, "settings.json");
+    static string FilePath => Path.Combine(Folder, "settings.json");
 
     public AudioDevice? Speaker { get; set; }
     public AudioDevice? Headphones { get; set; }
@@ -18,24 +20,25 @@ sealed class Settings
     /// <summary>Beim ersten Start wird der Autostart einmal eingeschaltet.</summary>
     public bool FirstRunDone { get; set; }
 
+    /// <summary>ID des Kopfhörers, für den schon gemeldet wurde, dass Equalizer APO dort nicht greift.</summary>
+    public string? EqualizerWarnedFor { get; set; }
+
     public static Settings Load()
     {
         try
         {
             return File.Exists(FilePath) ? JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new() : new();
         }
-        catch (Exception ex) when (ex is IOException or JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             Log.Write($"Einstellungen nicht lesbar: {ex.Message}");
-            return new();
+            // Nicht als ersten Start behandeln, sonst ginge ein abgeschalteter Autostart wieder an.
+            return new() { FirstRunDone = true };
         }
     }
 
-    public void Save()
-    {
-        Directory.CreateDirectory(Folder);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
-    }
+    public void Save() =>
+        DataFile.TryWrite(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
 
     /// <summary>
     /// Ergänzt fehlende Geräte: Kopfhörer = das Gerät für Kommunikation (Discord, Teams), Lautsprecher =
@@ -90,18 +93,8 @@ sealed class Settings
             if ((Speaker is null || Audio.IsActive(Speaker.Id)) && (Headphones is null || Audio.IsActive(Headphones.Id)))
                 return false;
             var outputs = Audio.ActiveOutputs();
-            AudioDevice? Relink(AudioDevice? device)
-            {
-                if (device is null || outputs.Any(d => d.Id == device.Id))
-                    return device;
-                var matches = outputs.Where(d => WithoutNumber(d.Name) == WithoutNumber(device.Name)).ToList();
-                if (matches.Count != 1)
-                    return device;
-                Log.Write($"Wiedergefunden: {device.Name} -> {matches[0].Name} ({matches[0].Id})");
-                return matches[0];
-            }
             var (speaker, headphones) = (Speaker, Headphones);
-            (Speaker, Headphones) = (Relink(Speaker), Relink(Headphones));
+            (Speaker, Headphones) = (Relink(Speaker, outputs), Relink(Headphones, outputs));
             return Speaker != speaker || Headphones != headphones;
         }
         catch (COMException ex)
@@ -111,7 +104,50 @@ sealed class Settings
         }
     }
 
+    /// <summary>Das gemerkte Gerät selbst oder, wenn seine ID fehlt, das einzige aktive Gerät mit diesem Namen.</summary>
+    internal static AudioDevice? Relink(AudioDevice? device, List<AudioDevice> outputs)
+    {
+        if (device is null || outputs.Any(d => d.Id == device.Id))
+            return device;
+        var matches = outputs.Where(d => WithoutNumber(d.Name) == WithoutNumber(device.Name)).ToList();
+        if (matches.Count != 1)
+            return device;
+        Log.Write($"Wiedergefunden: {device.Name} -> {matches[0].Name} ({matches[0].Id})");
+        return matches[0];
+    }
+
     static string WithoutNumber(string name) => Regex.Replace(name, @"\(\d+- ", "(");
+}
+
+/// <summary>Schreibt Datendateien so, dass ein Absturz mittendrin die alte Fassung heil lässt.</summary>
+static class DataFile
+{
+    static readonly Lock writing = new();
+
+    /// <summary>Schreibt erst eine Nebendatei und tauscht sie dann aus; false, wenn das nicht geht.</summary>
+    public static bool TryWrite(string path, string text)
+    {
+        try
+        {
+            lock (writing)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                string temp = path + ".tmp";
+                using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(Encoding.UTF8.GetBytes(text));
+                    stream.Flush(flushToDisk: true);
+                }
+                File.Move(temp, path, overwrite: true);
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"{Path.GetFileName(path)} nicht speicherbar: {ex.Message}");
+            return false;
+        }
+    }
 }
 
 /// <summary>
@@ -193,21 +229,25 @@ static class Log
 {
     static readonly string FilePath = Path.Combine(Settings.Folder, "flip.log");
     const long MaxBytes = 256 * 1024;
+    static readonly Lock writing = new();
 
     public static void Write(string message)
     {
         try
         {
-            Directory.CreateDirectory(Settings.Folder);
-            var info = new FileInfo(FilePath);
-            if (info.Exists && info.Length > MaxBytes)
+            lock (writing)
             {
-                var lines = File.ReadAllLines(FilePath);
-                File.WriteAllLines(FilePath, lines[(lines.Length / 2)..]);
+                Directory.CreateDirectory(Settings.Folder);
+                var info = new FileInfo(FilePath);
+                if (info.Exists && info.Length > MaxBytes)
+                {
+                    var lines = File.ReadAllLines(FilePath);
+                    File.WriteAllLines(FilePath, lines[(lines.Length / 2)..]);
+                }
+                File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}");
             }
-            File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}");
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Protokoll ist nur zur Fehlersuche da.
         }

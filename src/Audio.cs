@@ -68,7 +68,15 @@ static class Audio
 
     public static void SetDefaultOutput(string id)
     {
-        var policy = (IPolicyConfig)new PolicyConfigClass();
+        IPolicyConfig policy;
+        try
+        {
+            policy = (IPolicyConfig)new PolicyConfigClass();
+        }
+        catch (InvalidCastException)
+        {
+            throw new COMException("Windows bietet die Schnittstelle zum Umschalten nicht an.");
+        }
         foreach (int role in AllRoles)
             Check(policy.SetDefaultEndpoint(id, role));
     }
@@ -105,10 +113,14 @@ static class Audio
         }
     }
 
-    static void Check(int hr)
+    /// <summary>
+    /// Meldet jeden Fehlercode als COMException. Marshal.ThrowExceptionForHR macht aus manchen Codes andere
+    /// Ausnahmen (etwa UnauthorizedAccessException), die hier niemand abfängt.
+    /// </summary>
+    internal static void Check(int hr)
     {
         if (hr < 0)
-            Marshal.ThrowExceptionForHR(hr);
+            throw new COMException(Marshal.GetExceptionForHR(hr, new IntPtr(-1))?.Message, hr);
     }
 
     [DllImport("ole32.dll")]
