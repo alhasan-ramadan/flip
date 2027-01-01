@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
@@ -51,6 +53,7 @@ sealed class TrayApp : ApplicationContext
 
         UpdateIcon();
         icon.Visible = true;
+        WarnIfEqualizerIneffective();
     }
 
     // Kommt ein gemerktes Gerät mit neuer ID zurück (Treiber-Update, anderer USB-Anschluss), gleich übernehmen.
@@ -59,6 +62,43 @@ sealed class TrayApp : ApplicationContext
         if (settings.RelinkMovedDevices())
             settings.Save();
         UpdateIcon();
+        WarnIfEqualizerIneffective();
+    }
+
+    /// <summary>
+    /// Mit neuer Geräte-ID ist der Kopfhörer für Equalizer APO ein fremdes Gerät. Das meldet FLIP einmal pro ID;
+    /// Menü und Kurzinfo zeigen es, solange es so ist.
+    /// </summary>
+    void WarnIfEqualizerIneffective()
+    {
+        try
+        {
+            if (settings.Headphones is not { } headphones || settings.EqualizerWarnedFor == headphones.Id
+                || !Audio.IsActive(headphones.Id) || !EqProfiles.IsIneffective(headphones))
+                return;
+            settings.EqualizerWarnedFor = headphones.Id;
+            settings.Save();
+            Log.Write($"Equalizer APO ist für {headphones.Name} ({headphones.Id}) nicht eingerichtet");
+            icon.ShowBalloonTip(10_000, "FLIP: Klangprofil wirkt nicht",
+                "Equalizer APO ist für den Kopfhörer nicht eingerichtet. Rechtsklick auf FLIP › „Equalizer APO einrichten“.", ToolTipIcon.Warning);
+        }
+        catch (COMException ex)
+        {
+            Log.Write($"Kopfhörer nicht prüfbar: {ex.Message}");
+        }
+    }
+
+    void OpenDeviceSelector(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Win32Exception ex)
+        {
+            // Auch, wenn jemand die Nachfrage nach Admin-Rechten ablehnt.
+            Log.Write($"Geräteauswahl nicht gestartet: {ex.Message}");
+        }
     }
 
     void Show(SwitchResult result)
@@ -84,6 +124,18 @@ sealed class TrayApp : ApplicationContext
             : current == settings.Speaker?.Id ? OutputKind.Speaker
             : OutputKind.Other;
 
+        string text;
+        try
+        {
+            text = Describe(kind, current);
+        }
+        catch (COMException ex)
+        {
+            // Das Gerät ist gerade verschwunden; die nächste Meldung von Windows bringt den neuen Stand.
+            Log.Write($"Gerät nicht lesbar: {ex.Message}");
+            text = "FLIP";
+        }
+
         string key = kind.ToString();
         if (force || key != renderedKey)
         {
@@ -92,7 +144,7 @@ sealed class TrayApp : ApplicationContext
             previous?.Dispose();
             renderedKey = key;
         }
-        icon.Text = Truncate(Describe(kind, current), 127);
+        icon.Text = Truncate(text, 127);
     }
 
     string Describe(OutputKind kind, string? current)
@@ -100,7 +152,7 @@ sealed class TrayApp : ApplicationContext
         switch (kind)
         {
             case OutputKind.Headphones:
-                string sound = EqProfiles.IsSetUp ? $"\nKlang: {EqProfiles.Active() ?? "aus"}" : "";
+                string sound = EqProfiles.IsSetUp ? $"\nKlang: {EqProfiles.Active() ?? "aus"}{(EqProfiles.IsIneffective(settings.Headphones) ? " (wirkt nicht)" : "")}" : "";
                 return $"FLIP: Kopfhörer\n{settings.Headphones!.Name}{sound}\nKlick: zum Lautsprecher";
             case OutputKind.Speaker:
                 return $"FLIP: Lautsprecher\n{settings.Speaker!.Name}\nKlick: zum Kopfhörer";
@@ -139,6 +191,20 @@ sealed class TrayApp : ApplicationContext
             foreach (var profile in EqProfiles.List())
                 AddProfile(profile, active);
             AddProfile(null, active);
+            if (EqProfiles.IsIneffective(settings.Headphones))
+            {
+                var fix = new ToolStripMenuItem("Klang wirkt nicht: Equalizer APO einrichten …")
+                {
+                    Enabled = EqProfiles.DeviceSelector is not null,
+                    ToolTipText = "Den Kopfhörer in der Geräteauswahl anhaken, danach Windows neu starten",
+                };
+                fix.Click += (_, _) =>
+                {
+                    if (EqProfiles.DeviceSelector is { } selector)
+                        OpenDeviceSelector(selector);
+                };
+                menu.Items.Add(fix);
+            }
         }
 
         menu.Items.Add(new ToolStripSeparator());

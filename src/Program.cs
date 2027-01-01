@@ -27,12 +27,14 @@ static class Program
     {
         using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
         var settings = Settings.Load();
-        settings.FillMissingDevices();
+        bool changed = settings.RelinkMovedDevices() | settings.FillMissingDevices();
         try
         {
             switch (args[0])
             {
                 case "--toggle":
+                    if (changed)
+                        settings.Save();
                     var result = Switcher.Toggle(settings);
                     output.WriteLine(result.Problem ?? $"Jetzt: {result.Device!.Name}");
                     return result.Problem is null ? 0 : 1;
@@ -80,5 +82,7 @@ static class Program
         output.WriteLine(EqProfiles.IsSetUp
             ? $"Klangprofile: {string.Join(", ", EqProfiles.List())}; aktiv: {EqProfiles.Active() ?? "aus"}"
             : "Klangprofile: Equalizer APO oder Ordner config\\flip fehlt");
+        if (EqProfiles.IsSetUp && settings.Headphones is { } headphones)
+            output.WriteLine($"Equalizer APO am Kopfhörer: {(EqProfiles.IsAttachedTo(headphones.Id) ? "eingerichtet" : "NICHT eingerichtet, Klangprofile wirken nicht")}");
     }
 }

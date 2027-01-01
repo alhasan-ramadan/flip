@@ -12,5 +12,10 @@ dotnet publish (Join-Path $root 'Flip.csproj') -c Release -r win-x64 --self-cont
     -p:PublishSingleFile=true -p:DebugType=none -o (Join-Path $root 'dist')
 if ($LASTEXITCODE -ne 0) { throw "Build fehlgeschlagen ($LASTEXITCODE)" }
 
-if ($running.Count) { Start-Process $exe }
+if ($running.Count) {
+    # Über die Autostart-Aufgabe starten: Als Kind dieses Terminals würde FLIP mit dem Tab beendet.
+    $task = Get-ScheduledTask -TaskName Flip -ErrorAction SilentlyContinue |
+        Where-Object { $_.State -ne 'Disabled' -and $_.Actions.Execute -eq $exe }
+    if ($task) { $task | Start-ScheduledTask } else { Start-Process $exe }
+}
 Write-Host "Fertig: $exe"

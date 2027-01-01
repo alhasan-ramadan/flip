@@ -2,6 +2,14 @@
 
 **Fast Loudspeaker / In-ear Profiles.** Ein Symbol in der Taskleiste: Linksklick wechselt zwischen Lautsprecher und Kopfhörer, Rechtsklick wählt das Klangprofil für den Kopfhörer (über [Equalizer APO](https://sourceforge.net/projects/equalizerapo/)).
 
+## Starten
+
+1. `Flip.exe` vom [neuesten Release](https://github.com/alhasan-ramadan/flip/releases/latest) laden und in einen festen Ordner legen, denn der Autostart merkt sich den Pfad.
+2. Falls noch nicht vorhanden, die [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) installieren.
+3. `Flip.exe` doppelklicken. Die Datei ist nicht signiert, deshalb kann Windows beim ersten Start warnen. Die SHA-256-Prüfsumme liegt als `Flip.exe.sha256` beim Release.
+
+Beim ersten Start schaltet sich der Autostart ein; im Menü lässt er sich abschalten.
+
 ## Bedienung
 
 - **Symbol:** Lautsprecher oder Kopfhörer, je nachdem, was gerade spielt. Grau heißt: Ein drittes Gerät ist Standard, etwa eine Bluetooth-Box.
@@ -27,7 +35,7 @@ Ohne diesen Schritt funktioniert nur das Umschalten.
 
    Hinter `Device:` stehen Wörter aus Gerätename und Anschluss, so wie die Soundeinstellungen sie zeigen; alle müssen vorkommen. Das übersteht neue Geräte-IDs. Eine feste GUID geht auch (der Teil der Geräte-ID nach dem Punkt; `Flip.exe --dump` zeigt alle IDs), ist aber nach einem Treiber-Update weg.
 
-   Nach einem Treiber-Update, das Windows die Geräte neu anlegen lässt, muss der Kopfhörer im „Device Selector“ erneut angehakt werden.
+   Nach einem Treiber-Update, das Windows die Geräte neu anlegen lässt, muss der Kopfhörer im „Device Selector“ erneut angehakt werden. FLIP meldet das einmal pro neuer ID und zeigt im Menü „Klang wirkt nicht: Equalizer APO einrichten …“; ein Klick darauf öffnet den „Device Selector“.
 
 FLIP ändert nur `flip-aktiv.txt`. Equalizer APO merkt die Änderung und lädt sofort neu, ohne Neustart.
 
@@ -66,4 +74,6 @@ Im Menü „Mit Windows starten“ abschalten und „Beenden“ wählen. Danach 
 .\build.ps1
 ```
 
-Braucht nur das .NET-10-SDK und lädt nichts herunter; das Ergebnis liegt in `dist\Flip.exe`.
+Braucht nur das .NET-10-SDK und lädt nichts herunter; das Ergebnis liegt in `dist\Flip.exe`. Die Tests laufen mit `dotnet run --project tests` und laden dafür beim ersten Mal xUnit von NuGet.
+
+GitHub baut und testet jeden Pull Request und jeden Push auf `main`. Für ein Release die `<Version>` in `Flip.csproj` erhöhen und den passenden Tag pushen, zum Beispiel `v0.2.0`; GitHub testet, baut und veröffentlicht dann die `Flip.exe`.
