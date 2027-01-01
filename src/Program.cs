@@ -8,6 +8,12 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // Nach einem Update gestartet: erst die alte Version zu Ende kommen lassen.
+        if (args is ["--updated", var previous])
+        {
+            Updater.WaitForPrevious(previous);
+            args = [];
+        }
         if (args.Length > 0)
             return RunCommand(args);
 
@@ -18,6 +24,7 @@ static class Program
         ApplicationConfiguration.Initialize();
         Application.ThreadException += (_, e) => Log.Write($"Fehler: {e.Exception}");
         Log.Write($"Start {Environment.ProcessPath}");
+        Updater.CleanUp();
         Application.Run(new TrayApp());
         return 0;
     }
@@ -26,6 +33,13 @@ static class Program
     static int RunCommand(string[] args)
     {
         using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+        if (args[0] == "--version")
+        {
+            output.WriteLine(Updater.Current);
+            return 0;
+        }
+        if (args[0] == "--update")
+            return Updater.RunCommand(output);
         var settings = Settings.Load();
         bool changed = settings.RelinkMovedDevices() | settings.FillMissingDevices();
         try
@@ -56,7 +70,7 @@ static class Program
                     Dump(output, settings);
                     return 0;
                 default:
-                    output.WriteLine("Aufruf: Flip.exe [--toggle | --profile <Name|off> | --dump]");
+                    output.WriteLine("Aufruf: Flip.exe [--toggle | --profile <Name|off> | --dump | --update | --version]");
                     return 2;
             }
         }

@@ -15,6 +15,8 @@ sealed class TrayApp : ApplicationContext
     readonly ContextMenuStrip menu = new();
     readonly NotifyIcon icon;
     string? renderedKey;
+    bool installing;
+    DateTime lastUpdateAttempt;
 
     public TrayApp()
     {
@@ -40,7 +42,11 @@ sealed class TrayApp : ApplicationContext
 
         // Windows meldet jeden Wechsel, auch aus den Soundeinstellungen oder wenn sich eine Bluetooth-Box verbindet.
         var ui = SynchronizationContext.Current;
-        Audio.Changed += () => ui?.Post(_ => OnDevicesChanged(), null);
+        Audio.Changed += () => ui?.Post(async _ =>
+        {
+            OnDevicesChanged();
+            await CheckForUpdateAsync();
+        }, null);
         try
         {
             Audio.Watch();
@@ -54,6 +60,15 @@ sealed class TrayApp : ApplicationContext
         UpdateIcon();
         icon.Visible = true;
         WarnIfEqualizerIneffective();
+
+        // Einmal kurz nach dem Start nach Updates sehen, danach nur, wenn ohnehin ein Gerät wechselt.
+        var firstCheck = new System.Windows.Forms.Timer { Interval = 60_000 };
+        firstCheck.Tick += async (_, _) =>
+        {
+            firstCheck.Dispose();
+            await CheckForUpdateAsync();
+        };
+        firstCheck.Start();
     }
 
     // Kommt ein gemerktes Gerät mit neuer ID zurück (Treiber-Update, anderer USB-Anschluss), gleich übernehmen.
@@ -87,6 +102,73 @@ sealed class TrayApp : ApplicationContext
             Log.Write($"Kopfhörer nicht prüfbar: {ex.Message}");
         }
     }
+
+    /// <summary>Höchstens einmal am Tag nachsehen; ohne Netz frühestens nach einer Stunde wieder.</summary>
+    async Task CheckForUpdateAsync()
+    {
+        var now = DateTime.Now;
+        if (!settings.CheckForUpdates || (now - settings.LastUpdateCheck).Duration() < Updater.CheckInterval
+            || (now - lastUpdateAttempt).Duration() < TimeSpan.FromHours(1))
+            return;
+        lastUpdateAttempt = now;
+        try
+        {
+            string version = (await Updater.LatestAsync()).Version.ToString();
+            (settings.LastUpdateCheck, settings.LatestVersion) = (now, version);
+            if (Updater.IsNewer(version) && settings.AnnouncedVersion != version)
+            {
+                settings.AnnouncedVersion = version;
+                Log.Write($"Neue Version {version}");
+                ShowBalloon($"FLIP {version} ist da", $"Zum Installieren: Rechtsklick auf FLIP › „Version {version} installieren“.", ToolTipIcon.Info);
+            }
+            settings.Save();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Suche nach Updates: {ex.Message}");
+        }
+    }
+
+    /// <summary>Nur nach einem Klick: neue Version laden, austauschen und neu starten.</summary>
+    async Task InstallUpdateAsync()
+    {
+        if (installing)
+            return;
+        installing = true;
+        try
+        {
+            var release = await Updater.LatestAsync();
+            await Updater.InstallAsync(release);
+            Log.Write($"Version {release.Version} installiert");
+            Updater.StartNew();
+            ExitThread();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Update fehlgeschlagen: {ex}");
+            ShowBalloon("Update fehlgeschlagen", $"{ex.Message} FLIP läuft unverändert weiter.", ToolTipIcon.Warning);
+        }
+        finally
+        {
+            installing = false;
+        }
+    }
+
+    void AddUpdateItems()
+    {
+        if (Updater.IsNewer(settings.LatestVersion))
+            menu.Items.Add(new ToolStripMenuItem(installing ? "Update wird installiert …" : $"Version {settings.LatestVersion} installieren",
+                null, async (_, _) => await InstallUpdateAsync()) { Enabled = !installing });
+        var check = new ToolStripMenuItem("Neue Versionen melden") { Checked = settings.CheckForUpdates };
+        check.Click += (_, _) =>
+        {
+            settings.CheckForUpdates = !settings.CheckForUpdates;
+            settings.Save();
+        };
+        menu.Items.Add(check);
+    }
+
+    void ShowBalloon(string title, string text, ToolTipIcon kind) => icon.ShowBalloonTip(10_000, title, text, kind);
 
     void OpenDeviceSelector(string path)
     {
@@ -215,6 +297,7 @@ sealed class TrayApp : ApplicationContext
         var autostart = new ToolStripMenuItem("Mit Windows starten") { Checked = Autostart.IsEnabled };
         autostart.Click += (_, _) => Autostart.Set(!Autostart.IsEnabled);
         menu.Items.Add(autostart);
+        AddUpdateItems();
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Beenden", null, (_, _) => ExitThread());
 

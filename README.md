@@ -20,6 +20,10 @@ Beim ersten Start schaltet sich der Autostart ein; im Menü lässt er sich absch
 
 Neue Symbole legt Windows zuerst in den Überlauf (^ neben der Uhr). Zum Anheften in die Taskleiste ziehen.
 
+## Updates
+
+Gibt es eine neue Version, meldet FLIP das einmal. Installiert wird sie erst, wenn du im Menü auf „Version … installieren“ klickst: FLIP lädt sie vom GitHub-Release, prüft die Prüfsumme und ob sie startet, tauscht die `Flip.exe` aus und startet neu. Geht etwas schief, bleibt die alte Version. Abschalten lässt sich das Nachsehen im Menü mit „Neue Versionen melden“.
+
 ## Klangprofile einrichten
 
 Ohne diesen Schritt funktioniert nur das Umschalten.
@@ -50,17 +54,18 @@ Gut für Tastenkürzel: eine Verknüpfung auf `Flip.exe --toggle` anlegen (Deskt
 | `Flip.exe --toggle` | zwischen Lautsprecher und Kopfhörer wechseln |
 | `Flip.exe --profile Gaming` | Klangprofil wählen; `--profile off` schaltet es aus |
 | `Flip.exe --dump` | Geräte, Rollen und Profile ausgeben |
+| `Flip.exe --update` | die neueste Version installieren |
 
 ## Dateien
 
-- `%LOCALAPPDATA%\Flip\settings.json`: die beiden Geräte
+- `%LOCALAPPDATA%\Flip\settings.json`: die beiden Geräte und der Stand der Update-Suche
 - `%LOCALAPPDATA%\Flip\flip.log`: Protokoll, begrenzt auf 256 KB
 - `flip-aktiv.txt` im Konfigurationsordner von Equalizer APO: das aktive Profil
 - Autostart: Aufgabe `Flip` in der Aufgabenplanung („Bei Anmeldung“, 10 s Verzögerung, nur dein Benutzer, normale Rechte)
 
 ## Im Hintergrund
 
-Ein Programm ohne Fenster: `Flip.exe`, rund 6 bis 8 MB eigener Speicher (Task-Manager, Spalte „Arbeitsspeicher“). Solange nichts passiert, rechnet es nicht: Windows meldet Gerätewechsel von selbst. Kein Dienst, kein Treiber, nichts im Netz.
+Ein Programm ohne Fenster: `Flip.exe`, rund 6 bis 8 MB eigener Speicher (Task-Manager, Spalte „Arbeitsspeicher“). Solange nichts passiert, rechnet es nicht: Windows meldet Gerätewechsel von selbst. Kein Dienst, kein Treiber. Ins Netz geht FLIP nur, um höchstens einmal am Tag bei GitHub nach einer neuen Version zu sehen.
 
 Das Standardgerät setzt FLIP über `IPolicyConfig`. Die Schnittstelle ist nicht dokumentiert, die Soundeinstellungen von Windows nutzen aber dieselbe.
 
