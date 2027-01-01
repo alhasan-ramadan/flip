@@ -92,7 +92,7 @@ sealed class TrayApp : ApplicationContext
     {
         try
         {
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+            Process.Start(EqProfiles.StartInfoFor(path))?.Dispose();
         }
         catch (Win32Exception ex)
         {
