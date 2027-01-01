@@ -10,6 +10,11 @@ public class EqProfilesTests
         Assert.Equal(profile, EqProfiles.ActiveIn(EqProfiles.ContentFor(profile).Split('\n')));
 
     [Fact]
+    public void Geraeteauswahl_startet_aus_ihrem_eigenen_Ordner() =>
+        Assert.Equal(@"C:\Program Files\EqualizerAPO",
+            EqProfiles.StartInfoFor(@"C:\Program Files\EqualizerAPO\DeviceSelector.exe").WorkingDirectory);
+
+    [Fact]
     public void Geraete_ID_ohne_Vorspann() =>
         Assert.Equal("{a61fe5f9-d058-474f-a988-08a55056d7ad}",
             EqProfiles.EndpointOf("{0.0.0.00000000}.{a61fe5f9-d058-474f-a988-08a55056d7ad}"));

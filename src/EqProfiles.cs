@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security;
 using Microsoft.Win32;
 
@@ -115,6 +116,10 @@ static class EqProfiles
     /// <summary>Ein Klangprofil ist gewählt, greift am Kopfhörer aber nicht.</summary>
     public static bool IsIneffective(AudioDevice? headphones) =>
         headphones is not null && IsSetUp && Active() is not null && !IsAttachedTo(headphones.Id);
+
+    /// <summary>Die Geräteauswahl findet ihre Qt-Dateien nur, wenn sie aus ihrem eigenen Ordner startet.</summary>
+    internal static ProcessStartInfo StartInfoFor(string selector) =>
+        new(selector) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(selector) };
 
     /// <summary>Die Geräteauswahl von Equalizer APO, null wenn sie fehlt.</summary>
     public static string? DeviceSelector =>
